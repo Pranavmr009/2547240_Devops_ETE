@@ -3,5 +3,4 @@ node_modules/
 *.docx
 ~$*
 .~lock*
-jenkins/.secrets
 screenshots/

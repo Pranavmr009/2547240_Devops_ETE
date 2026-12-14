@@ -1,0 +1,152 @@
+# Task 2.a - CI/CD pipeline: build -> test -> publish -> deploy to Kubernetes
+name: CI/CD - Build, Test, Publish, Deploy
+
+on:
+  push:                       # 2.a.1 runs automatically on every push to main
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write             # push images to GitHub Container Registry
+
+env:
+  REGISTRY: ghcr.io
+  VERSION: 1.2.${{ github.run_number }}
+
+jobs:
+  build:                      # 2.a.2 build the app and its Docker image
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: npm run build
+
+      - name: Build Docker image
+        run: |
+          IMAGE=$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/cats-vs-dogs
+          docker build \
+            --build-arg APP_VERSION=$VERSION \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            -t $IMAGE:$VERSION -t $IMAGE:latest .
+          docker image ls $IMAGE
+          docker save $IMAGE:$VERSION $IMAGE:latest | gzip > image.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docker-image
+          path: image.tar.gz
+          retention-days: 1
+
+  test:                       # 2.a.3 validate the application
+    name: Test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Unit tests
+        run: |
+          npm ci
+          npm test
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+
+      - name: Container smoke test
+        run: |
+          IMAGE=$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/cats-vs-dogs
+          gunzip -c image.tar.gz | docker load
+          docker run -d --name smoke -p 3000:3000 $IMAGE:$VERSION
+          for i in $(seq 1 20); do curl -fs localhost:3000/health && break; sleep 1; done
+          echo
+          curl -fs localhost:3000/health | grep "\"version\":\"$VERSION\""
+          curl -fs -X POST -H 'accept: application/json' localhost:3000/vote/cats
+          curl -fs localhost:3000/api/votes
+          docker rm -f smoke
+
+  publish:                    # 2.a.4 push the image to a container registry
+    name: Publish image
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        run: |
+          IMAGE=$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/cats-vs-dogs
+          gunzip -c image.tar.gz | docker load
+          docker push $IMAGE:$VERSION
+          docker push $IMAGE:latest
+          echo "### Published $IMAGE:$VERSION" >> $GITHUB_STEP_SUMMARY
+
+  deploy:                     # 2.a.5 deploy the new image to Kubernetes
+    name: Deploy to Kubernetes
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Create Kubernetes cluster (kind)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: catsdogs
+
+      - name: Allow the cluster to pull from GHCR
+        run: |
+          kubectl apply -f k8s/00-namespace.yaml
+          kubectl -n catsdogs create secret docker-registry ghcr-pull \
+            --docker-server=$REGISTRY --docker-username=${{ github.actor }} \
+            --docker-password=${{ secrets.GITHUB_TOKEN }}
+          kubectl -n catsdogs patch serviceaccount default \
+            -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
+
+      - name: Deploy current release, then roll out the new image
+        run: |
+          IMAGE=$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/cats-vs-dogs
+          # revision 1: the release currently in production (v1.0.0 from Docker Hub, Task 3)
+          sed "s#localhost:5001/cats-vs-dogs:1.0.0#docker.io/pranav009wxxcvcx/cats-vs-dogs:1.0.0#" k8s/1a-deployment.yaml | kubectl apply -f -
+          kubectl apply -f k8s/1a-service.yaml
+          kubectl -n catsdogs rollout status deployment/catsdogs --timeout=180s
+          # revision 2: rolling update to the version built by this run
+          kubectl -n catsdogs set image deployment/catsdogs catsdogs=$IMAGE:$VERSION
+          kubectl -n catsdogs annotate deployment/catsdogs \
+            kubernetes.io/change-cause="CI/CD run ${{ github.run_number }} -> $VERSION (${GITHUB_SHA::7})" --overwrite
+          kubectl -n catsdogs rollout status deployment/catsdogs --timeout=180s
+
+      - name: Verify deployment     # 2.a.6 updated app is running on Kubernetes
+        run: |
+          kubectl -n catsdogs rollout history deployment/catsdogs
+          kubectl -n catsdogs get deployment catsdogs -o wide
+          kubectl -n catsdogs get pods -l app=catsdogs -o wide
+          kubectl -n catsdogs port-forward svc/catsdogs 8080:80 >/dev/null 2>&1 &
+          sleep 3
+          curl -fs localhost:8080/health | tee health.json
+          echo
+          grep -q "\"version\":\"$VERSION\"" health.json
+          curl -fs localhost:8080/ | grep -o '<title>.*</title>'
+          echo "### Deployed cats-vs-dogs:$VERSION to Kubernetes - health check passed" >> $GITHUB_STEP_SUMMARY

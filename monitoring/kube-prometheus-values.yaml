@@ -1,0 +1,96 @@
+# Task 2.b.1 - kube-prometheus-stack values (Prometheus + Alertmanager + Grafana + exporters)
+# install: helm install monitoring prometheus-community/kube-prometheus-stack -n monitoring -f monitoring/kube-prometheus-values.yaml
+
+# kind does not expose these control-plane components - skip them to avoid false alerts
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
+defaultRules:
+  rules:
+    etcd: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeControllerManager: false
+    kubeProxy: false
+
+# exporters: node-exporter (node CPU/memory) + kube-state-metrics (pod/deployment state)
+nodeExporter: { enabled: true }
+kubeStateMetrics: { enabled: true }
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 31090
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 2d
+    ruleSelectorNilUsesHelmValues: false        # load every PrometheusRule (monitoring/alert-rules.yaml)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    # scrape the app's own /metrics endpoint (prom-client) from every app pod
+    additionalScrapeConfigs:
+      - job_name: catsdogs-app
+        metrics_path: /metrics
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [catsdogs]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            regex: catsdogs
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "3000"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+    resources:
+      requests: { cpu: 200m, memory: 400Mi }
+      limits: { memory: 1Gi }
+
+# Task 2.b.2 - Alertmanager: e-mail the ops team (Mailpit inbox, monitoring/mailpit.yaml)
+alertmanager:
+  service:
+    type: NodePort
+    nodePort: 31093
+  config:
+    global:
+      resolve_timeout: 2m
+      smtp_smarthost: mailpit.monitoring.svc.cluster.local:1025
+      smtp_from: alertmanager@catsdogs.local
+      smtp_require_tls: false
+    route:
+      receiver: ops-team-email
+      group_by: [alertname, namespace]
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 1h
+      routes:
+        - receiver: "null"
+          matchers: ['alertname =~ "Watchdog|InfoInhibitor"']
+    receivers:
+      - name: "null"
+      - name: ops-team-email
+        email_configs:
+          - to: ops-team@catsdogs.local
+            send_resolved: true
+            headers:
+              subject: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} - {{ .CommonLabels.namespace }}'
+
+# Task 2.b.3 - Grafana, dashboards loaded from ConfigMaps labelled grafana_dashboard
+grafana:
+  service:
+    type: NodePort
+    nodePort: 31300
+  grafana.ini:
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard

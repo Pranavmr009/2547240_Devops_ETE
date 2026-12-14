@@ -1,0 +1,46 @@
+# Task 2.b.2 - alert rules for the Cats vs Dogs application
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: catsdogs-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: catsdogs.rules
+      rules:
+        - alert: CatsDogsAppUnavailable
+          expr: |
+            sum by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="catsdogs", deployment="catsdogs"}) < 1
+          for: 30s
+          labels:
+            severity: critical
+            team: ops
+          annotations:
+            summary: Cats vs Dogs application is unavailable
+            description: "Deployment catsdogs/catsdogs has {{ $value }} available replicas."
+
+        - alert: CatsDogsHighCPU
+          expr: |
+            sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{namespace="catsdogs", container="catsdogs"}[1m]))
+              / sum by (namespace, pod) (kube_pod_container_resource_limits{namespace="catsdogs", container="catsdogs", resource="cpu"})
+              > 0.8
+          for: 1m
+          labels:
+            severity: warning
+            team: ops
+          annotations:
+            summary: Cats vs Dogs pod is using more than 80% of its CPU limit
+            description: "Pod {{ $labels.pod }} CPU usage is {{ $value | humanizePercentage }} of its limit."
+
+        - alert: CatsDogsHighMemory
+          expr: |
+            sum by (namespace, pod) (container_memory_working_set_bytes{namespace="catsdogs", container="catsdogs"})
+              / sum by (namespace, pod) (kube_pod_container_resource_limits{namespace="catsdogs", container="catsdogs", resource="memory"})
+              > 0.9
+          for: 1m
+          labels:
+            severity: warning
+            team: ops
+          annotations:
+            summary: Cats vs Dogs pod is using more than 90% of its memory limit
+            description: "Pod {{ $labels.pod }} memory usage is {{ $value | humanizePercentage }} of its limit."

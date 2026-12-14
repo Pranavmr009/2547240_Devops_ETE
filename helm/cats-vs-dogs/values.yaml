@@ -13,9 +13,9 @@ service:
 
 # non-sensitive settings -> ConfigMap
 config:
-  appTitle: "Cats vs Dogs - Helm"
+  appTitle: "Cats vs Dogs - Helm (upgraded)"
   appEnv: "helm"
-  themeColor: "#b45309"
+  themeColor: "#be123c"
 
 # sample credential -> Secret (override at install time with --set db.password=...)
 db:

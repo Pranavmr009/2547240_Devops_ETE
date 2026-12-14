@@ -1,0 +1,28 @@
+# Task 2.b - steady background traffic so request-rate panels have data
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-generator
+  namespace: catsdogs
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: traffic-generator }
+  template:
+    metadata:
+      labels: { app: traffic-generator }
+    spec:
+      containers:
+        - name: wget
+          image: busybox:1.36
+          command: ["sh", "-c"]
+          args:
+            - |
+              while true; do
+                wget -q -O /dev/null http://catsdogs.catsdogs.svc/ ;
+                wget -q -O /dev/null http://catsdogs.catsdogs.svc/api/votes ;
+                sleep 0.5 ;
+              done
+          resources:
+            requests: { cpu: 10m, memory: 8Mi }
+            limits: { cpu: 100m, memory: 32Mi }

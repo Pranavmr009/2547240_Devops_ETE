@@ -1,0 +1,65 @@
+# Task 1.b.3 + 1.b.4 - Deployment injecting the ConfigMap and Secret (image 1.1.0, 4 replicas)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catsdogs
+  namespace: catsdogs
+  labels:
+    app: catsdogs
+spec:
+  replicas: 4
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: catsdogs
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: catsdogs
+    spec:
+      containers:
+        - name: catsdogs
+          image: localhost:5001/cats-vs-dogs:1.1.0
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: catsdogs-config        # all keys -> env vars
+          env:
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef: { name: catsdogs-db-secret, key: DB_USERNAME }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: catsdogs-db-secret, key: DB_PASSWORD }
+            - name: MONGO_URL                  # built from the Secret values above
+              value: mongodb://$(DB_USERNAME):$(DB_PASSWORD)@catsdogs-mongo:27017/catsdogs?authSource=admin
+          volumeMounts:
+            - name: config
+              mountPath: /etc/catsdogs       # ConfigMap also mounted as files
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: config
+          configMap:
+            name: catsdogs-config

@@ -1,0 +1,11 @@
+# Task 1.b.3 - ConfigMap: non-sensitive application configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catsdogs-config
+  namespace: catsdogs
+data:
+  APP_TITLE: "Cats vs Dogs - Kubernetes"
+  APP_ENV: "kubernetes"
+  THEME_COLOR: "#0f766e"
+  RETENTION_MINUTES: "30"

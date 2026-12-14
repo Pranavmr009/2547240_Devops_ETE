@@ -1,0 +1,29 @@
+# Task 1.b.2 - CronJob: scheduled maintenance, purge old votes every 2 minutes
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: catsdogs-cleanup
+  namespace: catsdogs
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: cleanup
+              image: localhost:5001/cats-vs-dogs:1.1.0
+              command: ["node", "jobs/cleanup.js"]
+              env:
+                - name: APP_URL
+                  value: http://catsdogs.catsdogs.svc.cluster.local
+                - name: RETENTION_MINUTES
+                  valueFrom:
+                    configMapKeyRef: { name: catsdogs-config, key: RETENTION_MINUTES }
+              resources:
+                requests: { cpu: 50m, memory: 32Mi }
+                limits: { cpu: 200m, memory: 64Mi }

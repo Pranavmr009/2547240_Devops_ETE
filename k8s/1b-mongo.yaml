@@ -1,0 +1,65 @@
+# Task 1.b.4 - MongoDB backing store; root credentials come from the same Secret
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: catsdogs-mongo-data
+  namespace: catsdogs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catsdogs-mongo
+  namespace: catsdogs
+  labels:
+    app: catsdogs-mongo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: catsdogs-mongo
+  template:
+    metadata:
+      labels:
+        app: catsdogs-mongo
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+          env:
+            - name: MONGO_INITDB_ROOT_USERNAME
+              valueFrom:
+                secretKeyRef: { name: catsdogs-db-secret, key: DB_USERNAME }
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: catsdogs-db-secret, key: DB_PASSWORD }
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: catsdogs-mongo-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catsdogs-mongo
+  namespace: catsdogs
+spec:
+  selector:
+    app: catsdogs-mongo
+  ports:
+    - port: 27017
+      targetPort: 27017

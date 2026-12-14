@@ -1,0 +1,26 @@
+# Task 1.b.1 - Job: one-time background task (seed initial votes)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: catsdogs-seed
+  namespace: catsdogs
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: seed
+          image: localhost:5001/cats-vs-dogs:1.1.0
+          command: ["node", "jobs/seed.js"]
+          env:
+            - name: APP_URL
+              value: http://catsdogs.catsdogs.svc.cluster.local
+            - name: SEED_CATS
+              value: "7"
+            - name: SEED_DOGS
+              value: "5"
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }

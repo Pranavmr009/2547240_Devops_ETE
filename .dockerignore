@@ -1,0 +1,12 @@
+node_modules
+npm-debug.log
+.git
+.github
+.env
+k8s
+helm
+monitoring
+jenkins
+screenshots
+*.docx
+test

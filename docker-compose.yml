@@ -1,0 +1,47 @@
+name: catsdogs
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        APP_VERSION: 1.0.0
+    image: pranav009wxxcvcx/cats-vs-dogs:1.0.0
+    container_name: catsdogs-app
+    ports:
+      - "3000:3000"
+    environment:
+      APP_ENV: docker-compose
+      MONGO_URL: mongodb://${MONGO_USERNAME}:${MONGO_PASSWORD}@mongo:27017/catsdogs?authSource=admin
+      DB_USERNAME: ${MONGO_USERNAME}
+      DB_PASSWORD: ${MONGO_PASSWORD}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - catsdogs-net
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    container_name: catsdogs-mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - catsdogs-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+networks:
+  catsdogs-net:
+    driver: bridge
+
+volumes:
+  mongo-data:

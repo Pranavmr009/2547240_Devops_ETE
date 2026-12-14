@@ -1,0 +1,3 @@
+Cats vs Dogs {{ .Values.image.tag }} deployed as release "{{ .Release.Name }}" (revision {{ .Release.Revision }}).
+Title: {{ .Values.config.appTitle }} | theme: {{ .Values.config.themeColor }}
+Open: http://localhost:{{ .Values.service.nodePort }}

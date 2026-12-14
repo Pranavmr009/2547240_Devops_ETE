@@ -1,0 +1,31 @@
+# Task 1.b.5 - Helm values for the Cats vs Dogs app
+replicaCount: 2
+
+image:
+  repository: localhost:5001/cats-vs-dogs
+  tag: "1.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: NodePort
+  port: 80
+  nodePort: 31081
+
+# non-sensitive settings -> ConfigMap
+config:
+  appTitle: "Cats vs Dogs - Helm"
+  appEnv: "helm"
+  themeColor: "#b45309"
+
+# sample credential -> Secret (override at install time with --set db.password=...)
+db:
+  username: catsadmin
+  password: change-me
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
